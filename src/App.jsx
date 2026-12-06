@@ -158,6 +158,8 @@ export default function App() {
   const [gapL, setGapL] = useState(14);
   const [gapR, setGapR] = useState(10);
   const [size, setSize] = useState(10);
+  const [topDx, setTopDx] = useState(0); // time + gate block offset (points), moved together
+  const [topDy, setTopDy] = useState(0);
   const canvasRef = useRef(null);
   const PREVIEW = 0.95;
 
@@ -251,11 +253,24 @@ export default function App() {
     [rows, gapL, gapR, sheet] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const topMarks = useMemo(() => {
-    const x = rows.length ? Math.min(...rows.map((r) => r.labelX)) : 20;
+    const x = (rows.length ? Math.min(...rows.map((r) => r.labelX)) : 20) + topDx;
     return [top1, top2]
-      .map((t, i) => ({ text: t.trim(), x, cy: 20 + i * 14, align: "left", size: 18 }))
+      .map((t, i) => ({ text: t.trim(), x, cy: 20 + topDy + i * 20, align: "left", size: 18 }))
       .filter((m) => m.text);
-  }, [top1, top2, rows]);
+  }, [top1, top2, rows, topDx, topDy]);
+
+  // drag the time/gate block in the preview: both lines move together
+  const drag = useRef(null);
+  const onDown = (e) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, dx: topDx, dy: topDy };
+  };
+  const onMove = (e) => {
+    if (!drag.current) return;
+    setTopDx(Math.round(drag.current.dx + (e.clientX - drag.current.x) / PREVIEW));
+    setTopDy(Math.round(drag.current.dy + (e.clientY - drag.current.y) / PREVIEW));
+  };
+  const onUp = () => (drag.current = null);
 
   useEffect(() => {
     if (view && canvasRef.current) renderToCanvas(view.page, canvasRef.current, PREVIEW);
@@ -268,7 +283,7 @@ export default function App() {
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, uld, label, fix: undefined } : r)));
   };
 
-  async function download() {
+  async function buildPdf() {
     const all = [...marks, ...topMarks].map((m) => ({ ...m, color: "#d90000", size: m.size ?? size }));
     let out = await exportPdf(view.bytes, view.viewport, all, { size, color: "#d90000" });
     if (portrait) {
@@ -278,11 +293,30 @@ export default function App() {
       const x1 = Math.max(med, ...all.map((m) => (m.align === "right" ? m.x : m.x + w(m)))) + 14;
       out = await toPortrait(out, { x0, x1 });
     }
+    return out;
+  }
+
+  async function download() {
+    const out = await buildPdf();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));
     a.download = pdf.name.replace(/\.pdf$/i, "") + "_numbered.pdf";
     a.click();
     URL.revokeObjectURL(a.href);
+  }
+
+  async function printPdf() {
+    const out = await buildPdf();
+    const url = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));
+    const f = document.createElement("iframe");
+    f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+    f.src = url;
+    f.onload = () => {
+      try { f.contentWindow.focus(); f.contentWindow.print(); }
+      catch { window.open(url, "_blank"); } // fallback: open in a tab, print from there
+    };
+    document.body.appendChild(f);
+    setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 120000);
   }
 
   return (
@@ -364,12 +398,14 @@ export default function App() {
               <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13, marginBottom: 10 }}>
                 <label>Size {size}pt <input type="range" min="7" max="18" value={size} onChange={(e) => setSize(+e.target.value)} /></label>
                 <label>Left gap {gapL} <input type="range" min="6" max="18" value={gapL} onChange={(e) => setGapL(+e.target.value)} /></label>
+                <label>Time/Gate ← → {topDx} <input type="range" min="-100" max="600" value={topDx} onChange={(e) => setTopDx(+e.target.value)} /></label>
+                <label>Time/Gate ↑ ↓ {topDy} <input type="range" min="-10" max="120" value={topDy} onChange={(e) => setTopDy(+e.target.value)} /></label>
                 <label>Right gap {gapR} <input type="range" min="4" max="13" value={gapR} onChange={(e) => setGapR(+e.target.value)} /></label>
               </div>
               <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-start" }}>
                 <div style={{ position: "relative", width: view.viewport.width * PREVIEW, height: view.viewport.height * PREVIEW, maxWidth: "100%", overflow: "auto" }}>
                   <canvas ref={canvasRef} style={{ display: "block" }} />
-                  {[...marks, ...topMarks].map((m, i) => (
+                  {marks.map((m, i) => (
                     <span
                       key={m.id ?? "top" + i}
                       style={{
@@ -379,11 +415,25 @@ export default function App() {
                       }}
                     >{m.text}</span>
                   ))}
+                  {topMarks.length > 0 && (
+                    <div
+                      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
+                      title="Drag to move time + gate together"
+                      style={{
+                        position: "absolute", left: topMarks[0].x * PREVIEW, top: (topMarks[0].cy - 10) * PREVIEW,
+                        color: "#d90000", fontWeight: 700, fontSize: 18 * PREVIEW, lineHeight: `${20 * PREVIEW}px`,
+                        cursor: "move", touchAction: "none", outline: "1px dashed #d90000", padding: "0 2px", whiteSpace: "nowrap",
+                      }}
+                    >
+                      {topMarks.map((m, i) => <div key={i}>{m.text}</div>)}
+                    </div>
+                  )}
                 </div>
-                <button className="primary" style={{ marginTop: 14 }} onClick={download}>
-                <Download size={16} /> Download numbered PDF
-              </button>
-              
+                <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+                  <button className="primary" onClick={download}><Download size={16} /> Download </button>
+                  <button className="primary" onClick={printPdf}><Printer size={16} /> Print</button>
+                </div>
+
                 <table style={{ fontSize: 12, borderCollapse: "collapse" }}>
                   <thead><tr><th>Pos</th><th>ULD</th><th>No.</th></tr></thead>
                   <tbody>
