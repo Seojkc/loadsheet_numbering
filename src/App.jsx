@@ -431,7 +431,7 @@ export default function App() {
                 </div>
                 <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
                   <button className="primary" onClick={download}><Download size={16} /> Download </button>
-                  <button className="primary" onClick={printPdf}><Printer size={16} /> Print</button>
+                  <button className="primary" onClick={printPdf}><Printer size={16} /> Print</button> 
                 </div>
 
                 <table style={{ fontSize: 12, borderCollapse: "collapse" }}>
@@ -463,7 +463,7 @@ export default function App() {
         </section>
         {sample && <Preview />}
         <footer style={{textAlign: "center"}} >
-          <p style={{opacity: 0.2, textAlign: "center"}}>Developed by Seo James</p>
+          <p style={{opacity: 0.1, textAlign: "center"}}>Developed by Seo James</p>
          
         </footer>
       </div>
